@@ -59,6 +59,15 @@ pipeline {
             }
         }
 
+
+        stage('End-to-End Ingestion Verification') {
+            steps {
+                dir(env.DEPLOY_DIR) {
+                    sh 'python3 scripts/verify_ingestion.py'
+                }
+            }
+        }
+
         stage('Controlled Deployment') {
             when {
                 expression { params.DEPLOY }
