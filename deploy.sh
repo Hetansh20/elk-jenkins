@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-set -euo pipefail
+set -Eeuo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$PROJECT_DIR"
@@ -80,6 +80,33 @@ echo "========== DEPLOYMENT =========="
 
 test -z "$(git status --porcelain)"
 
+echo "========== DEPLOYMENT SAFETY GATE =========="
+
+bash scripts/rollback.sh --check-inherited-lock
+
+echo "DEPLOYMENT SAFETY GATE: PASS"
+
+recover_on_failure() {
+    local RC="$1"
+
+    trap - ERR
+
+    echo "DEPLOYMENT FAILED: Exit code $RC"
+    echo "Attempting restricted service recovery..."
+
+    # Preserve the deployment lock during recovery.
+    if bash scripts/rollback.sh --apply-inherited-lock; then
+        echo "SERVICE RECOVERY: PASS"
+    else
+        echo "SERVICE RECOVERY: FAILED"
+        echo "Manual intervention required."
+    fi
+
+    exit "$RC"
+}
+
+trap 'recover_on_failure "$?"' ERR
+
 compose up -d --no-deps --pull never elasticsearch
 
 wait_healthy() {
@@ -142,5 +169,9 @@ assert retention == "30d"
 print("30-day log retention: PASS")
 print("Indexed documents:", api("GET", "/logs-*/_count")["count"])
 VERIFY
+
+echo "========== END-TO-END INGESTION =========="
+
+python3 scripts/verify_ingestion.py
 
 echo "DEPLOYMENT: PASS"

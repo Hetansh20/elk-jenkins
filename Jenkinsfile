@@ -4,7 +4,7 @@ pipeline {
     options {
         disableConcurrentBuilds()
         timestamps()
-        timeout(time: 15, unit: 'MINUTES')
+        timeout(time: 60, unit: 'MINUTES')
         skipDefaultCheckout(true)
         buildDiscarder(logRotator(numToKeepStr: '20'))
     }
@@ -77,7 +77,15 @@ pipeline {
                 input message: 'Approve ELK production deployment?',
                       ok: 'Approve Deployment'
 
-                error('Deployment blocked pending rollback testing.')
+                sh '''
+                    set -eu
+
+                    EXPECTED=$(git rev-parse HEAD)
+
+                    cd "$DEPLOY_DIR"
+
+                    bash deploy.sh --deploy "$EXPECTED"
+                '''
             }
         }
     }
