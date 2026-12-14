@@ -1,21 +1,35 @@
-http.host: "0.0.0.0"
-#xpack.monitoring.enabled: false
-xpack.monitoring.enabled: true
-xpack.monitoring.elasticsearch.hosts: ["${ELASTICSEARCH_PROTOCOL}://${ELASTICSEARCH_HOST}:${ES_PORT}"]
-xpack.monitoring.elasticsearch.username: "elastic"
-xpack.monitoring.elasticsearch.password: "${ELASTIC_PASSWORD}"
+# Logstash node configuration
+node.name: logstash
 
+# Monitoring API
+api.http.host: "0.0.0.0"
+api.http.port: 9600
 
+# Disable legacy Elasticsearch monitoring
+xpack.monitoring.enabled: false
 xpack.management.enabled: false
 
-# Pipeline settings
-pipeline.workers: 2
-pipeline.batch.size: 250
+# Pipeline configuration
+pipeline.workers: ${LS_PIPELINE_WORKERS}
+pipeline.batch.size: ${LS_PIPELINE_BATCH_SIZE}
 pipeline.batch.delay: 50
 
+# Persistent storage
+path.data: /usr/share/logstash/data
 
-
-# Queue settings (persistent queue for durability)
+# Persistent queue
 queue.type: persisted
-queue.max_bytes: 1gb
+path.queue: /usr/share/logstash/data/queue
+queue.max_bytes: ${LS_QUEUE_MAX_BYTES}
 queue.checkpoint.writes: 1024
+queue.drain: false
+
+# Dead-letter queue
+dead_letter_queue.enable: true
+path.dead_letter_queue: /usr/share/logstash/data/dead_letter_queue
+dead_letter_queue.max_bytes: 256mb
+
+log.level: ${LS_NODE_LOG_LEVEL}
+api.enabled: true
+api.ssl.enabled: false
+api.auth.type: none

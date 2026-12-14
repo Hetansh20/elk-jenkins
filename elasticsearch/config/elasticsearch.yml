@@ -1,11 +1,62 @@
-cluster.name: "elk-cluster"
+# ==========================================
+# ELASTICSEARCH NODE CONFIGURATION
+# ==========================================
+
+node.name: elasticsearch
+
 network.host: 0.0.0.0
 
-# Security
-xpack.security.enabled: true
-xpack.security.http.ssl.enabled: false
+http.port: 9200
+transport.port: 9300
 
-# # Slow log thresholds
-# index.search.slowlog.threshold.query.warn: 10s
-# index.search.slowlog.threshold.fetch.warn: 1s
-# index.indexing.slowlog.threshold.index.warn: 10s
+# ==========================================
+# STORAGE
+# ==========================================
+
+path.data: /usr/share/elasticsearch/data
+path.logs: /usr/share/elasticsearch/logs
+path.repo:
+  - /usr/share/elasticsearch/snapshots
+  - /usr/share/elasticsearch/snapshots-original
+
+# ==========================================
+# SECURITY
+# ==========================================
+
+xpack.security.autoconfiguration.enabled: false
+xpack.security.enrollment.enabled: false
+
+# ==========================================
+# HTTP TLS
+# ==========================================
+
+xpack.security.http.ssl:
+  key: certs/elasticsearch/elasticsearch.key
+  certificate: certs/elasticsearch/elasticsearch.crt
+  certificate_authorities:
+    - certs/ca/ca.crt
+  client_authentication: none
+  supported_protocols:
+    - TLSv1.3
+    - TLSv1.2
+
+# ==========================================
+# TRANSPORT TLS
+# ==========================================
+
+xpack.security.transport.ssl:
+  key: certs/elasticsearch/elasticsearch.key
+  certificate: certs/elasticsearch/elasticsearch.crt
+  certificate_authorities:
+    - certs/ca/ca.crt
+  verification_mode: certificate
+  client_authentication: required
+  supported_protocols:
+    - TLSv1.3
+    - TLSv1.2
+
+# ==========================================
+# MONITORING
+# ==========================================
+
+xpack.ml.enabled: false

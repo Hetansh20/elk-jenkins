@@ -1,142 +1,23 @@
-#version: "3.9"
-#
-#x-elk-common: &elk-common
-#  networks:
-#    - elk
-#  restart: unless-stopped
-#
-#services:
-#
-#  elasticsearch:
-#    <<: *elk-common
-#    image: docker.elastic.co/elasticsearch/elasticsearch:8.13.0
-#    container_name: elk_elasticsearch
-#    environment:
-#      - node.name=elasticsearch
-#      - discovery.type=single-node
-#      - ELASTIC_PASSWORD=changeme
-#      - xpack.security.enabled=true
-#      - ES_JAVA_OPTS=-Xms512m -Xmx512m
-#    volumes:
-#      - elasticsearch_data:/usr/share/elasticsearch/data
-#    ports:
-#      - "9200:9200"
-#
-#  logstash:
-#    <<: *elk-common
-#    image: docker.elastic.co/logstash/logstash:8.13.0
-#    container_name: elk_logstash
-#    environment:
-#      - ELASTIC_PASSWORD=changeme
-#    volumes:
-#      - ./logstash/pipeline:/usr/share/logstash/pipeline
-#    ports:
-#      - "5044:5044"   # ONLY beats
-#      - "9600:9600"
-#
-#    depends_on:
-#      - elasticsearch
-#
-#  kibana:
-#    <<: *elk-common
-#    image: docker.elastic.co/kibana/kibana:8.13.0
-#    container_name: elk_kibana
-#    environment:
-#      - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
-#      - ELASTICSEARCH_USERNAME=kibana_system
-#      - ELASTICSEARCH_PASSWORD=changeme
-#    ports:
-#      - "5601:5601"
-#    depends_on:
-#      - elasticsearch
-#
-#  filebeat:
-#    <<: *elk-common
-#    image: docker.elastic.co/beats/filebeat:8.13.0
-#    container_name: elk_filebeat
-#    user: root
-#    volumes:
-#      - ./filebeat/filebeat.yml:/usr/share/filebeat/filebeat.yml:ro
-#      - ./logs:/logs:ro
-#      - filebeat_data:/usr/share/filebeat/data
-#    command: filebeat -e --strict.perms=false
-#    depends_on:
-#      - logstash
-#
-#  # ── Example services (NO logstash config now) ─────────────────────────
-#
-#  product-a-api-dev:
-#    <<: *elk-common
-#    build:
-#      context: ./client
-#    container_name: product_a_api_dev
-#    environment:
-#      - PRODUCT=product-a
-#      - SERVICE=api-service
-#      - ENVIRONMENT=dev
-#    volumes:
-#      - ./logs/dev/product-a/api-service:/app/logs
-#    command: python examples/product_a_api.py
-#
-#  product-b-payment-prod:
-#    <<: *elk-common
-#    build:
-#      context: ./client
-#    container_name: product_b_payment_prod
-#    environment:
-#      - PRODUCT=product-b
-#      - SERVICE=payment-service
-#      - ENVIRONMENT=prod
-#    volumes:
-#      - ./logs/prod/product-b/payment-service:/app/logs
-#    command: python examples/product_b_payment.py
-#
-#networks:
-#  elk:
-#    name: elk_network
-#
-#volumes:
-#  elasticsearch_data:
-#  filebeat_data:
-
-name: elk-stack
-
-version: "3.9"
-
-# ─────────────────────────────────────────────────────────────────────────────
-# ELK Stack with Filebeat  ·  Multi-product / Multi-service / Multi-env
-# ─────────────────────────────────────────────────────────────────────────────
-#
-#  Log path convention (used by Filebeat autodiscovery):
-#    ./logs/<environment>/<product>/<service>/app.log
-#
-#  Example:
-#    ./logs/dev/product-a/auth-service/app.log
-#    ./logs/prod/product-b/payment-service/app.log
-# ─────────────────────────────────────────────────────────────────────────────
-
-x-elk-common: &elk-common
-  networks:
-    - elk
-  restart: unless-stopped
+name: ${COMPOSE_PROJECT_NAME:-elk-stack}
 
 services:
 
-  # ── Elasticsearch ────────────────────────────────────────────────────────
   elasticsearch:
-    <<: *elk-common
-    image: docker.elastic.co/elasticsearch/elasticsearch:${ELK_VERSION}
+    image: docker.elastic.co/elasticsearch/elasticsearch:${ELK_VERSION:?ELK_VERSION required}
     container_name: elk_elasticsearch
+    restart: unless-stopped
+
     environment:
-      - node.name=elasticsearch
-      - cluster.name=${ELASTIC_CLUSTER_NAME}
-      - discovery.type=single-node
-      - ELASTIC_PASSWORD=${ELASTIC_PASSWORD}
-      - xpack.security.enabled=${XPACK_SECURITY_ENABLED}
-      - xpack.security.http.ssl.enabled=${XPACK_SECURITY_HTTP_SSL_ENABLED}   # TLS terminated at proxy in prod
-      - xpack.license.self_generated.type=basic
-      - ES_JAVA_OPTS=-Xms${ES_JVM_HEAP} -Xmx${ES_JVM_HEAP}
-      - bootstrap.memory_lock=true
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:?ELASTIC_PASSWORD required}
+      ES_JAVA_OPTS: "-Xms${ES_JVM_HEAP} -Xmx${ES_JVM_HEAP}"
+      cluster.name: ${ELASTIC_CLUSTER_NAME}
+      discovery.type: single-node
+      xpack.security.enabled: "${XPACK_SECURITY_ENABLED}"
+      xpack.security.http.ssl.enabled: "${XPACK_SECURITY_HTTP_SSL_ENABLED}"
+      xpack.security.transport.ssl.enabled: "${XPACK_SECURITY_TRANSPORT_SSL_ENABLED}"
+
+    mem_limit: ${ES_MEMORY_LIMIT}
+
     ulimits:
       memlock:
         soft: -1
@@ -144,226 +25,318 @@ services:
       nofile:
         soft: 65536
         hard: 65536
-    volumes:
-      - elasticsearch_data:/usr/share/elasticsearch/data
-      - ./elasticsearch/config/elasticsearch.yml:/usr/share/elasticsearch/config/elasticsearch.yml:ro
-    ports:
-      - "${ES_PORT}:9200"
-    healthcheck:
-      test: ["CMD-SHELL", "curl -s -u elastic:${ELASTIC_PASSWORD} ${ELASTICSEARCH_PROTOCOL}://${ELASTICSEARCH_HEALTH_HOST}:${ES_PORT}/_cluster/health | grep -vq '\"status\":\"red\"'"]
-      interval: 20s
-      timeout: 10s
-      retries: 10
 
-  # ── Logstash ─────────────────────────────────────────────────────────────
+    volumes:
+      - type: bind
+        source: ${ES_DATA_PATH}
+        target: /usr/share/elasticsearch/data
+        bind:
+          create_host_path: false
+
+      - type: bind
+        source: ./elasticsearch/config/elasticsearch.yml
+        target: /usr/share/elasticsearch/config/elasticsearch.yml
+        read_only: true
+        bind:
+          create_host_path: false
+
+      - type: bind
+        source: ${ES_SNAPSHOT_PATH}
+        target: /usr/share/elasticsearch/snapshots
+        bind:
+          create_host_path: false
+
+      - type: bind
+        source: /data/elk/snapshots
+        target: /usr/share/elasticsearch/snapshots-original
+        read_only: true
+        bind:
+          create_host_path: false
+
+      - type: bind
+        source: /data/elk/certs/ca
+        target: /usr/share/elasticsearch/config/certs/ca
+        read_only: true
+        bind:
+          create_host_path: false
+
+      - type: bind
+        source: /data/elk/certs/elasticsearch
+        target: /usr/share/elasticsearch/config/certs/elasticsearch
+        read_only: true
+        bind:
+          create_host_path: false
+
+    ports:
+      - "${ES_BIND_IP}:${ES_PORT}:9200"
+
+    networks:
+      - elk
+
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          curl --silent --show-error --fail
+          --cacert /usr/share/elasticsearch/config/certs/ca/ca.crt
+          --user "elastic:$$ELASTIC_PASSWORD"
+          "https://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=5s"
+          | grep -Eq '"timed_out"[[:space:]]*:[[:space:]]*false'
+      interval: 30s
+      timeout: 15s
+      retries: 10
+      start_period: 90s
+
+    stop_grace_period: 180s
+
+
   logstash:
-    <<: *elk-common
     image: docker.elastic.co/logstash/logstash:${ELK_VERSION}
     container_name: elk_logstash
+    restart: unless-stopped
+
+    entrypoint:
+      - /usr/share/logstash/bin/logstash
+
+    command:
+      - -f
+      - /usr/share/logstash/pipeline/logstash.conf
+
     environment:
-      - ELASTIC_PASSWORD=${ELASTIC_PASSWORD}
-      - ELASTICSEARCH_HOSTS=${ELASTICSEARCH_PROTOCOL}://${ELASTICSEARCH_HOST}:${ES_PORT}
-      - LS_JAVA_OPTS=-Xms${LS_JVM_HEAP} -Xmx${LS_JVM_HEAP}
-      - ELASTICSEARCH_PROTOCOL=${ELASTICSEARCH_PROTOCOL}
-      - ELASTICSEARCH_HOST=${ELASTICSEARCH_HOST}
-      - ES_PORT=${ES_PORT}
-      - LS_BEATS_PORT=${LS_BEATS_PORT}
+      LS_JAVA_OPTS: "-Xms${LS_JVM_HEAP} -Xmx${LS_JVM_HEAP}"
+      ELASTICSEARCH_HOSTS: "https://elasticsearch:9200"
+      LOGSTASH_INTERNAL_USERNAME: ${LOGSTASH_INTERNAL_USERNAME}
+      LOGSTASH_INTERNAL_PASSWORD: ${LOGSTASH_INTERNAL_PASSWORD:?LOGSTASH_INTERNAL_PASSWORD required}
+      LS_PIPELINE_WORKERS: ${LS_PIPELINE_WORKERS}
+      LS_PIPELINE_BATCH_SIZE: ${LS_PIPELINE_BATCH_SIZE}
+      LS_QUEUE_MAX_BYTES: ${LS_QUEUE_MAX_BYTES}
+      LS_NODE_LOG_LEVEL: ${LOG_LEVEL}
+      LOG_INDEX_PREFIX: ${LOG_INDEX_PREFIX}
+
+    mem_limit: ${LS_MEMORY_LIMIT}
+
     volumes:
-      - ./logstash/config/logstash.yml:/usr/share/logstash/config/logstash.yml:ro
-      - ./logstash/pipeline:/usr/share/logstash/pipeline:ro
-    logging:
-      driver: json-file
-      options:
-        max-size: "100m"
-        max-file: "10"
+      - type: bind
+        source: /data/elk/certs/beats/logstash
+        target: /usr/share/logstash/config/beats-tls
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /data/elk/certs/beats/ca
+        target: /usr/share/logstash/config/beats-ca
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${LS_DATA_PATH}
+        target: /usr/share/logstash/data
+        bind:
+          create_host_path: false
+
+      - type: bind
+        source: ./logstash/config/logstash.yml
+        target: /usr/share/logstash/config/logstash.yml
+        read_only: true
+        bind:
+          create_host_path: false
+
+      - type: bind
+        source: ./logstash/pipeline/logstash.conf
+        target: /usr/share/logstash/pipeline/logstash.conf
+        read_only: true
+        bind:
+          create_host_path: false
+
+      - type: bind
+        source: /data/elk/certs/ca
+        target: /usr/share/logstash/config/certs/ca
+        read_only: true
+        bind:
+          create_host_path: false
+
     ports:
-      - "${LS_BEATS_PORT}:5044"   # Beats input
-      - "${LS_TCP_PORT}:5000"     # TCP input (direct log shipping)
-      - "${LS_HTTP_PORT}:8080"    # HTTP input
-      - "${LS_METRICS_PORT}:9600" # Logstash metrics API
+      - "${LS_BIND_IP}:${LS_METRICS_PORT}:9600"
+
+    expose:
+      - "5044"
+
+    networks:
+      - elk
+
     depends_on:
       elasticsearch:
         condition: service_healthy
+
     healthcheck:
-      test: ["CMD-SHELL", "curl -s ${LOGSTASH_PROTOCOL}://${LOGSTASH_HEALTH_HOST}:${LS_METRICS_PORT}/_node/stats | grep -q uptime"]
+      test:
+        - CMD-SHELL
+        - >-
+          curl --silent --show-error --fail
+          http://localhost:9600/_node/pipelines/main
+          | grep -Eq '"main"[[:space:]]*:'
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 120s
+
+    stop_grace_period: 180s
+
+
+  kibana:
+    image: docker.elastic.co/kibana/kibana:${ELK_VERSION}
+    container_name: elk_kibana
+    restart: unless-stopped
+
+    environment:
+      ELASTICSEARCH_HOSTS: '["https://elasticsearch:9200"]'
+      ELASTICSEARCH_USERNAME: kibana_system
+      ELASTICSEARCH_PASSWORD: ${KIBANA_SYSTEM_PASSWORD:?KIBANA_SYSTEM_PASSWORD required}
+      ELASTICSEARCH_SSL_CERTIFICATEAUTHORITIES: /usr/share/kibana/config/certs/ca/ca.crt
+      NODE_OPTIONS: "--max-old-space-size=${KIBANA_NODE_HEAP_MB}"
+      XPACK_SECURITY_ENCRYPTIONKEY: ${KIBANA_SECURITY_ENCRYPTION_KEY}
+      XPACK_ENCRYPTEDSAVEDOBJECTS_ENCRYPTIONKEY: ${KIBANA_SAVED_OBJECTS_ENCRYPTION_KEY}
+      XPACK_REPORTING_ENCRYPTIONKEY: ${KIBANA_REPORTING_ENCRYPTION_KEY}
+
+    mem_limit: ${KIBANA_MEMORY_LIMIT}
+
+    volumes:
+      - type: bind
+        source: ${KIBANA_DATA_PATH}
+        target: /usr/share/kibana/data
+        bind:
+          create_host_path: false
+
+      - type: bind
+        source: ./kibana/config/kibana.yml
+        target: /usr/share/kibana/config/kibana.yml
+        read_only: true
+        bind:
+          create_host_path: false
+
+      - type: bind
+        source: /data/elk/certs/ca
+        target: /usr/share/kibana/config/certs/ca
+        read_only: true
+        bind:
+          create_host_path: false
+
+    ports:
+      - "${KIBANA_BIND_IP}:${KIBANA_PORT}:5601"
+
+    networks:
+      - elk
+
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+
+    healthcheck:
+      test:
+        - CMD
+        - /usr/share/kibana/node/bin/node
+        - -e
+        - >-
+          const http = require('http');
+          const req = http.get(
+            'http://127.0.0.1:5601/api/status',
+            {timeout: 8000},
+            res => {
+              let body = '';
+              res.on('data', chunk => body += chunk);
+              res.on('end', () => {
+                try {
+                  const level = JSON.parse(body).status?.overall?.level;
+                  process.exit(
+                    res.statusCode === 200 && level === 'available'
+                      ? 0 : 1
+                  );
+                } catch (error) {
+                  process.exit(1);
+                }
+              });
+            }
+          );
+          req.on('timeout', () => {
+            req.destroy();
+            process.exit(1);
+          });
+          req.on('error', () => process.exit(1));
       interval: 30s
       timeout: 10s
       retries: 5
+      start_period: 120s
 
-  # ── Kibana ───────────────────────────────────────────────────────────────
-  kibana:
-    <<: *elk-common
-    image: docker.elastic.co/kibana/kibana:${ELK_VERSION}
-    container_name: elk_kibana
-    environment:
-      - KIBANA_SYSTEM_PASSWORD=${KIBANA_SYSTEM_PASSWORD}
-      - ELASTICSEARCH_HOSTS=${ELASTICSEARCH_PROTOCOL}://${ELASTICSEARCH_HOST}:${ES_PORT}
-      - ELASTICSEARCH_USERNAME=${ELASTICSEARCH_USERNAME}
-      - ELASTICSEARCH_PASSWORD=${KIBANA_SYSTEM_PASSWORD}
-      - ELASTICSEARCH_PROTOCOL=${ELASTICSEARCH_PROTOCOL}
-      - ELASTICSEARCH_HOST=${ELASTICSEARCH_HOST}
-      - ES_PORT=${ES_PORT}
-      - LS_BEATS_PORT=${LS_BEATS_PORT}
-    volumes:
-      - ./kibana/config/kibana.yml:/usr/share/kibana/config/kibana.yml:ro
-      - kibana_data:/usr/share/kibana/data
-    ports:
-      - "${KIBANA_PORT}:5601"
-    depends_on:
-      elasticsearch:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD-SHELL", "curl -s ${KIBANA_PROTOCOL}://${KIBANA_HEALTH_HOST}:${KIBANA_PORT}/api/status | grep -q '\"level\":\"available\"'"]
-      interval: 30s
-      timeout: 10s
-      retries: 10
+    stop_grace_period: 120s
 
-  # ── Filebeat ─────────────────────────────────────────────────────────────
-  # Filebeat harvests log files from the shared ./logs volume and ships
-  # them to Logstash.  It extracts product / service / environment from
-  # the file path using a regex processor.
+
   filebeat:
-    <<: *elk-common
     image: docker.elastic.co/beats/filebeat:${ELK_VERSION}
     container_name: elk_filebeat
-    user: root  # required to read other containers' log files
+    restart: unless-stopped
+    user: "0:0"
+
+    mem_limit: ${FILEBEAT_MEMORY_LIMIT}
+
+    command:
+      - filebeat
+      - -e
+
     environment:
-      - ELASTIC_PASSWORD=${ELASTIC_PASSWORD}
-      - LOGSTASH_HOST=${LOGSTASH_PROTOCOL}://${LOGSTASH_HOST}:${LS_BEATS_PORT}
-      - ELASTICSEARCH_PROTOCOL=${ELASTICSEARCH_PROTOCOL}
-      - ELASTICSEARCH_HOST=${ELASTICSEARCH_HOST}
-      - ES_PORT=${ES_PORT}
-      - LS_BEATS_PORT=${LS_BEATS_PORT}
-      - LOGSTASH_PROTOCOL=${LOGSTASH_PROTOCOL}
+      LOGSTASH_HOST: logstash
+      LS_BEATS_PORT: "5044"
+
     volumes:
-      - ./filebeat/filebeat.yml:/usr/share/filebeat/filebeat.yml:ro
-      - ./logs:/logs:ro                  # all service logs land here
-      - filebeat_data:/usr/share/filebeat/data
-      # Optional: also ship Docker container stdout logs
-      - /var/lib/docker/containers:/var/lib/docker/containers:ro
-      - /var/run/docker.sock:/var/run/docker.sock:ro
-    command: filebeat -e --strict.perms=false
+      - type: bind
+        source: /data/elk/certs/beats/filebeat
+        target: /usr/share/filebeat/beats-tls
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /data/elk/certs/beats/ca
+        target: /usr/share/filebeat/beats-ca
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${APP_LOG_PATH}
+        target: /logs
+        read_only: true
+        bind:
+          create_host_path: false
+
+      - type: bind
+        source: ${FILEBEAT_DATA_PATH}
+        target: /usr/share/filebeat/data
+        bind:
+          create_host_path: false
+
+      - type: bind
+        source: ./filebeat/filebeat.yml
+        target: /usr/share/filebeat/filebeat.yml
+        read_only: true
+        bind:
+          create_host_path: false
+
+    networks:
+      - elk
+
     depends_on:
       logstash:
         condition: service_healthy
+
     healthcheck:
-      test: ["CMD-SHELL", "filebeat test config -e --strict.perms=false"]
+      test: ["CMD", "filebeat", "test", "output"]
       interval: 30s
-      timeout: 10s
+      timeout: 20s
       retries: 5
+      start_period: 60s
 
-  # ── ELK Setup (one-shot init container) ─────────────────────────────────
-  # Creates Kibana system user password + index templates on first start
-  elk-setup:
-    image: docker.elastic.co/elasticsearch/elasticsearch:${ELK_VERSION}
-    container_name: elk_setup
-    networks:
-      - elk
-    environment:
-      - ELASTIC_PASSWORD=${ELASTIC_PASSWORD}
-      - KIBANA_SYSTEM_PASSWORD=${KIBANA_SYSTEM_PASSWORD}
-    volumes:
-      - ./scripts/setup.sh:/setup.sh:ro
-    command: bash /setup.sh
-    depends_on:
-      elasticsearch:
-        condition: service_healthy
+    stop_grace_period: 120s
 
-  # ─────────────────────────────────────────────────────────────────────────
-  # Example application services (replace / extend with real services)
-  # Each service writes JSON logs into the shared ./logs volume.
-  # ─────────────────────────────────────────────────────────────────────────
-
-  # product-a · auth-service · dev
-  # product-a-auth-dev:
-  #   <<: *elk-common
-  #   build:
-  #     context: ./client
-  #     dockerfile: Dockerfile
-  #   container_name: product_a_auth_dev
-  #   environment:
-  #     - PRODUCT=product-a
-  #     - SERVICE=auth-service
-  #     - ENVIRONMENT=dev
-  #     - LOG_LEVEL=DEBUG
-  #     - LOGSTASH_HOST=logstash
-  #     - LOGSTASH_PORT=5000
-  #   volumes:
-  #     - ./logs/dev/product-a/auth-service:/app/logs
-  #   command: python examples/product_a_auth.py
-  #   depends_on:
-  #     - logstash
-
-  # # product-a · api-service · dev
-  # product-a-api-dev:
-  #   <<: *elk-common
-  #   build:
-  #     context: ./client
-  #     dockerfile: Dockerfile
-  #   container_name: product_a_api_dev
-  #   environment:
-  #     - PRODUCT=product-a
-  #     - SERVICE=api-service
-  #     - ENVIRONMENT=dev
-  #     - LOG_LEVEL=DEBUG
-  #     - LOGSTASH_HOST=logstash
-  #     - LOGSTASH_PORT=5000
-  #   volumes:
-  #     - ./logs/dev/product-a/api-service:/app/logs
-  #   command: python examples/product_a_api.py
-  #   depends_on:
-  #     - logstash
-
-  # # product-b · payment-service · prod
-  # product-b-payment-prod:
-  #   <<: *elk-common
-  #   build:
-  #     context: ./client
-  #     dockerfile: Dockerfile
-  #   container_name: product_b_payment_prod
-  #   environment:
-  #     - PRODUCT=product-b
-  #     - SERVICE=payment-service
-  #     - ENVIRONMENT=prod
-  #     - LOG_LEVEL=INFO
-  #     - LOGSTASH_HOST=logstash
-  #     - LOGSTASH_PORT=5000
-  #   volumes:
-  #     - ./logs/prod/product-b/payment-service:/app/logs
-  #   command: python examples/product_b_payment.py
-  #   depends_on:
-  #     - logstash
-
-  # # product-b · notification-service · prod
-  # product-b-notification-prod:
-  #   <<: *elk-common
-  #   build:
-  #     context: ./client
-  #     dockerfile: Dockerfile
-  #   container_name: product_b_notification_prod
-  #   environment:
-  #     - PRODUCT=product-b
-  #     - SERVICE=notification-service
-  #     - ENVIRONMENT=prod
-  #     - LOG_LEVEL=INFO
-  #     - LOGSTASH_HOST=logstash
-  #     - LOGSTASH_PORT=5000
-  #   volumes:
-  #     - ./logs/prod/product-b/notification-service:/app/logs
-  #   command: python examples/product_b_notification.py
-  #   depends_on:
-  #     - logstash
 
 networks:
   elk:
+    name: ${ELK_NETWORK_NAME:-elk_network}
     driver: bridge
-    name: elk_network
-
-volumes:
-  elasticsearch_data:
-    driver: local
-  kibana_data:
-    driver: local
-  filebeat_data:
-    driver: local
-

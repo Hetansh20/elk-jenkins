@@ -1,4 +1,45 @@
+# Environment variables
 .env
-.idea/
-.DS_Store
+.env.*
+!.env.example
+
+# Secrets and credentials
+secrets/
+credentials/
+*.key
+*.pem
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.crt
+
+# TLS certificates
+certs/
+certificates/
+
+# Runtime data
 logs/
+data/
+backups/
+snapshots/
+archives/
+*.log
+*.tar.gz
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# IDE and operating system
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Temporary files
+*.tmp
+*.swp
+.deploy.lock

@@ -1,40 +1,43 @@
 filebeat.inputs:
 
-- type: filestream
-  id: app-logs
-  enabled: true
+  - type: filestream
+    id: app-logs
+    enabled: true
 
-  paths:
-    - /logs/**/*.log   # ✅ FIXED
+    paths:
+      - /logs/*/*/*/*.log
 
+    processors:
+      - dissect:
+          tokenizer: "/logs/%{environment}/%{product}/%{service}/%{}"
+          field: "log.file.path"
+          target_prefix: ""
+          ignore_failure: true
 
-  processors:
-    # Extract env/product/service from path
-    - dissect:
-        tokenizer: "/logs/%{environment}/%{product}/%{service}/%{}"
-        field: "log.file.path"
-        target_prefix: ""
-
-    # Normalize level
-    - script:
-        lang: javascript
-        source: >
-          function process(event) {
-            var level = event.Get("level");
-            if (level) event.Put("level", level.toUpperCase());
-          }
-
-    - add_tags:
-        tags: ["filebeat"]
+      - add_tags:
+          tags: ["filebeat"]
 
 processors:
   - add_host_metadata: {}
 
 output.logstash:
   hosts: ["${LOGSTASH_HOST}:${LS_BEATS_PORT}"]
-
-  loadbalance: true
-  worker: 2
-  bulk_max_size: 2048
+  loadbalance: false
+  worker: 1
+  bulk_max_size: 512
+  ssl.enabled: true
+  ssl.verification_mode: full
+  ssl.certificate_authorities:
+    - /usr/share/filebeat/beats-ca/ca.crt
+  ssl.certificate: /usr/share/filebeat/beats-tls/filebeat.crt
+  ssl.key: /usr/share/filebeat/beats-tls/filebeat.key
+  ssl.supported_protocols: [TLSv1.2, TLSv1.3]
 
 logging.level: info
+logging.to_files: false
+
+path.data: /usr/share/filebeat/data
+
+filebeat.registry.flush: 1s
+
+filebeat.shutdown_timeout: 30s
