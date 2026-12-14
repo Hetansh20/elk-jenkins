@@ -54,4 +54,93 @@ echo "========== CURRENT STACK =========="
 compose ps
 
 echo "DEPLOYMENT PREFLIGHT: PASS"
-echo "Validation only. No containers modified."
+
+if [ "${1:-}" != "--deploy" ]; then
+    echo "Validation only. No containers modified."
+    exit 0
+fi
+
+EXPECTED_COMMIT="${2:-}"
+
+if [ -z "$EXPECTED_COMMIT" ]; then
+    echo "ERROR: Expected commit hash is required."
+    exit 1
+fi
+
+ACTUAL_COMMIT=$(git rev-parse HEAD)
+
+if [ "$ACTUAL_COMMIT" != "$EXPECTED_COMMIT" ]; then
+    echo "ERROR: Deployment commit mismatch."
+    exit 1
+fi
+
+echo "Deployment commit verified: $ACTUAL_COMMIT"
+
+echo "========== DEPLOYMENT =========="
+
+test -z "$(git status --porcelain)"
+
+compose up -d --no-deps --pull never elasticsearch
+
+wait_healthy() {
+    local container="$1"
+
+    for attempt in $(seq 1 60)
+    do
+        STATUS=$(docker inspect "$container"           --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}')
+
+        if [ "$STATUS" = "healthy" ]; then
+            echo "$container: HEALTHY"
+            return 0
+        fi
+
+        sleep 5
+    done
+
+    echo "$container: HEALTH CHECK FAILED"
+    return 1
+}
+
+wait_healthy elk_elasticsearch
+
+compose up -d --no-deps --pull never logstash
+
+wait_healthy elk_logstash
+
+compose up -d --no-deps --pull never kibana
+
+wait_healthy elk_kibana
+
+compose up -d --no-deps --pull never filebeat
+
+wait_healthy elk_filebeat
+
+docker exec elk_filebeat filebeat test output
+
+echo "========== FUNCTIONAL VERIFICATION =========="
+
+python3 - <<'VERIFY'
+import runpy
+
+api = runpy.run_path(
+    "scripts/initialize_elk.py",
+    run_name="elk_verification"
+)["api"]
+
+health = api("GET", "/_cluster/health")
+
+assert health["status"] == "green"
+assert health["unassigned_shards"] == 0
+
+print("Elasticsearch cluster: PASS")
+
+policy = api("GET", "/_ilm/policy/elk-logs-policy")
+retention = policy["elk-logs-policy"]["policy"]["phases"]["delete"]["min_age"]
+
+assert retention == "30d"
+
+print("30-day log retention: PASS")
+print("Indexed documents:", api("GET", "/logs-*/_count")["count"])
+VERIFY
+
+echo "DEPLOYMENT: PASS"

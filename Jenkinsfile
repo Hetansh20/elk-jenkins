@@ -9,6 +9,14 @@ pipeline {
         buildDiscarder(logRotator(numToKeepStr: '20'))
     }
 
+    parameters {
+        booleanParam(
+            name: 'DEPLOY',
+            defaultValue: false,
+            description: 'Request controlled production deployment'
+        )
+    }
+
     environment {
         DEPLOY_DIR = '/data/devops/elk-jenkins'
     }
@@ -27,6 +35,7 @@ pipeline {
                     git diff --check HEAD
                     bash -n deploy.sh
                     bash -n scripts/setup.sh
+                    bash -n scripts/rollback.sh
                     python3 -m py_compile scripts/initialize_elk.py
                     echo "Repository validation: PASS"
                 '''
@@ -35,9 +44,31 @@ pipeline {
 
         stage('Deployment Preflight') {
             steps {
-                dir(env.DEPLOY_DIR) {
-                    sh 'bash deploy.sh'
-                }
+                sh '''
+                    set -eu
+
+                    EXPECTED=$(git rev-parse HEAD)
+
+                    cd "$DEPLOY_DIR"
+
+                    test "$(git rev-parse HEAD)" = "$EXPECTED"
+                    test -z "$(git status --porcelain)"
+
+                    bash deploy.sh
+                '''
+            }
+        }
+
+        stage('Controlled Deployment') {
+            when {
+                expression { params.DEPLOY }
+            }
+
+            steps {
+                input message: 'Approve ELK production deployment?',
+                      ok: 'Approve Deployment'
+
+                error('Deployment blocked pending rollback testing.')
             }
         }
     }
@@ -46,9 +77,11 @@ pipeline {
         success {
             echo 'ELK validation completed successfully.'
         }
+
         failure {
-            echo 'ELK validation failed. No deployment performed.'
+            echo 'ELK pipeline failed.'
         }
+
         always {
             echo 'Pipeline execution completed.'
         }
