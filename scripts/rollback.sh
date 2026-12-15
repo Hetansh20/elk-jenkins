@@ -23,7 +23,7 @@ else
     }
 fi
 
-BASELINE="d161aa3c0d47b351a0c7f73e1677ee059be3d36e"
+BASELINE="5e61469f3c5cc8e984c6a57ed102e9b9b8dba4b2"
 
 FILES=(
     docker-compose.yml
