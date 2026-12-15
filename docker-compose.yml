@@ -234,7 +234,7 @@ services:
     healthcheck:
       test:
         - CMD
-        - /usr/share/kibana/node/bin/node
+        - /usr/share/kibana/node/glibc-217/bin/node
         - -e
         - >-
           const http = require('http');
